@@ -1,0 +1,10 @@
+[project]
+name = "edgar-10k-analyst"
+version = "0.1.0"
+description = "Ask questions about US banks' 10-K filings: numbers from XBRL via SQL, narrative from text with citations."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

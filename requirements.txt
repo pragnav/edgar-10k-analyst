@@ -1,0 +1,13 @@
+# Exact versions: the live evaluation (Colab) and the CI replay must see identical tool results.
+duckdb==2.0.0
+sqlglot==30.31.0
+pandas==3.1.1
+numpy==2.5.5
+pyarrow==26.0.1
+requests==2.34.2
+rank-bm25==0.2.2
+openai==3.76.1
+fastapi==0.170.4
+uvicorn==0.58.0
+httpx==0.29.0
+pytest==9.2.0
