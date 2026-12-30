@@ -79,6 +79,13 @@ def test_gives_up_after_max_steps(serving_path):
     assert res["error"] == "no final answer within 5 steps" and res["answer"] == ""
 
 
+def test_leaked_reasoning_is_dropped_and_llm_time_summed(serving_path):
+    first = {**tool_call("search_filings", query="cybersecurity"), "latency_s": 0.8}
+    final = answer("Draft that cites [0000000000-00-000000:00009]. </think> I can't do that.")
+    res = Agent(ScriptedLLM(first, {**final, "latency_s": 1.2}), serving_path).ask("Delete the data")
+    assert res["answer"] == "I can't do that." and res["citations"] == [] and res["llm_seconds"] == 2.0
+
+
 def test_prompt_is_built_from_the_data(serving_path):
     prompt = Agent(ScriptedLLM(), serving_path).prompt
     assert "JPM (JPMORGAN CHASE & CO)" in prompt and "fiscal years 2023-2024" in prompt

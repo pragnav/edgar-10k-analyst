@@ -17,6 +17,13 @@ SECTIONS = ["Risk Factors", "Cybersecurity", "Risk Management", "Business", "Leg
 CHUNK_ID = re.compile(r"\[(\d{10}-\d{2}-\d{6}:\d{5})\]")
 
 
+def clean_answer(text):
+    """Reasoning models sometimes leak a draft that ends in '</think>' (the opening tag is optional): keep what
+    follows the last one, and drop unfinished reasoning."""
+    text = (text or "").rsplit("</think>", 1)[-1]
+    return re.sub(r"<think>.*", "", text, flags=re.S).strip()
+
+
 def system_prompt(companies, first_year, last_year, filing_years):
     """companies: [(ticker, name)]; the year ranges come from the serving data, so the prompt never goes stale."""
     metric_lines = "\n".join(f"  - {m}: {desc} Unit: {unit}." for m, (_, _, unit, desc) in METRICS.items())
@@ -105,17 +112,20 @@ class Agent:
     def ask(self, question):
         messages = [{"role": "system", "content": self.prompt}, {"role": "user", "content": question}]
         res = {"question": question, "answer": "", "sql": [], "searches": [], "retrieved": [], "citations": [],
-               "invalid_citations": [], "steps": 0, "tokens": [0, 0], "trace": [], "error": None}
+               "invalid_citations": [], "steps": 0, "tokens": [0, 0], "llm_seconds": None, "trace": [], "error": None}
+        latencies = []
         for step in range(self.max_steps):
             out = self.llm.chat(messages, TOOLS)
             res["steps"] = step + 1
             res["tokens"] = [res["tokens"][0] + out["usage"][0], res["tokens"][1] + out["usage"][1]]
+            if out.get("latency_s") is not None:          # recorded at call time, so replays report it too
+                latencies.append(out["latency_s"])
             if out.get("error"):
                 res["error"] = out["error"]
                 res["trace"].append(("error", out["error"][:120]))
                 break
             if not out["tool_calls"]:
-                res["answer"] = re.sub(r"<think>.*?</think>", "", out["content"], flags=re.S).strip()
+                res["answer"] = clean_answer(out["content"])
                 break
             messages.append({"role": "assistant", "content": out["content"] or "", "tool_calls": [
                 {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
@@ -139,6 +149,7 @@ class Agent:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result, default=str)})
         else:
             res["error"] = f"no final answer within {self.max_steps} steps"
+        res["llm_seconds"] = round(sum(latencies), 2) if latencies else None
         cited = CHUNK_ID.findall(res["answer"])
         res["citations"] = sorted(set(cited))
         res["invalid_citations"] = sorted(set(c for c in cited if c not in set(res["retrieved"])))

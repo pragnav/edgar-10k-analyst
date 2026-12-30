@@ -104,7 +104,7 @@ def score(item, res, con, chunk_tickers):
 def run(agent, golden_path, results_dir, price_in=None, price_out=None):
     """Asks every golden question, scores it and writes results.json + results.md. Prices are $ per 1M tokens."""
     con = agent.con
-    golden = json.loads(Path(golden_path).read_text())
+    golden = json.loads(Path(golden_path).read_text(encoding="utf-8"))
     chunk_tickers = dict(con.execute("SELECT chunk_id, ticker FROM chunks").fetchall())
     rows, t0 = [], time.time()
     for item in golden["questions"]:
@@ -119,7 +119,8 @@ def run(agent, golden_path, results_dir, price_in=None, price_out=None):
         rows.append({"id": item["id"], "type": item["type"], "passed": passed, "reason": reason,
                      "steps": res["steps"], "tool_calls": len(res["sql"]) + len(res["searches"]),
                      "tokens_in": res["tokens"][0], "tokens_out": res["tokens"][1],
-                     "latency_s": round(time.time() - start, 2), "question": item["question"],
+                     "llm_seconds": res.get("llm_seconds"), "wall_seconds": round(time.time() - start, 2),
+                     "question": item["question"],
                      "answer": res["answer"] or "", "sql": [s["sql"] for s in res["sql"]],
                      "citations": res["citations"], "error": res["error"]})
         print(f"{item['id']:4s} {'PASS' if passed else 'FAIL'}  {reason}", flush=True)
@@ -128,14 +129,17 @@ def run(agent, golden_path, results_dir, price_in=None, price_out=None):
         by_type[r["type"]].append(r["passed"])
     n = len(rows)
     tin, tout = sum(r["tokens_in"] for r in rows), sum(r["tokens_out"] for r in rows)
-    latencies = sorted(r["latency_s"] for r in rows)
-    summary = {"model": getattr(agent.llm, "model", "unknown"), "golden_version": golden["version"],
+    llm_times = sorted(r["llm_seconds"] for r in rows if r["llm_seconds"] is not None)
+    summary = {"model": getattr(agent.llm, "model", "unknown"), "mode": getattr(agent.llm, "mode", "live"),
+               "golden_version": golden["version"],
                "questions": n, "passed": sum(r["passed"] for r in rows),
                "pass_rate": round(sum(r["passed"] for r in rows) / n, 3),
                "by_type": {k: f"{sum(v)}/{len(v)}" for k, v in sorted(by_type.items())},
                "avg_tool_calls": round(sum(r["tool_calls"] for r in rows) / n, 2),
                "avg_tokens_in": round(tin / n), "avg_tokens_out": round(tout / n),
-               "latency_p50_s": statistics.median(latencies), "latency_max_s": latencies[-1],
+               # time spent in LLM calls per question, recorded at call time (so a replay reports it too)
+               "llm_seconds_p50": statistics.median(llm_times) if llm_times else None,
+               "llm_seconds_max": llm_times[-1] if llm_times else None,
                "cache_hits": getattr(agent.llm, "hits", None), "cache_misses": getattr(agent.llm, "misses", None),
                "failure_reasons": Counter(r["reason"] for r in rows if not r["passed"]).most_common(),
                "seconds": round(time.time() - t0, 1)}
@@ -143,17 +147,20 @@ def run(agent, golden_path, results_dir, price_in=None, price_out=None):
         summary["usd_per_question"] = round((tin * price_in + tout * price_out) / 1e6 / n, 6)
     results_dir = Path(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
-    (results_dir / "results.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))
-    (results_dir / "results.md").write_text(to_markdown(summary, rows))
+    (results_dir / "results.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=2, ensure_ascii=False),
+                                              encoding="utf-8", newline="\n")
+    (results_dir / "results.md").write_text(to_markdown(summary, rows), encoding="utf-8", newline="\n")
     return summary, rows
 
 
 def to_markdown(summary, rows):
+    timing = (f" LLM time per question: median {summary['llm_seconds_p50']:.2f} s, max {summary['llm_seconds_max']:.2f} s."
+              if summary.get("llm_seconds_p50") is not None else "")
     lines = [f"# Evaluation: {summary['passed']}/{summary['questions']} passed ({summary['pass_rate']:.0%})", "",
-             f"Model `{summary['model']}`, golden set {summary['golden_version']}. "
+             f"Model `{summary['model']}` ({summary['mode']} run), golden set {summary['golden_version']}. "
              f"By type: {', '.join(f'{k} {v}' for k, v in summary['by_type'].items())}. "
              f"Average {summary['avg_tool_calls']} tool calls and {summary['avg_tokens_in']:,} input / "
-             f"{summary['avg_tokens_out']:,} output tokens per question.", "",
+             f"{summary['avg_tokens_out']:,} output tokens per question.{timing}", "",
              "| id | type | result | reason | tool calls | tokens in/out |", "|---|---|---|---|---|---|"]
     lines += [f"| {r['id']} | {r['type']} | {'pass' if r['passed'] else '**FAIL**'} | {r['reason']} | {r['tool_calls']} "
               f"| {r['tokens_in']:,}/{r['tokens_out']:,} |" for r in rows]

@@ -1,6 +1,6 @@
 # Evaluation: 25/25 passed (100%)
 
-Model `qwen/qwen3.8-27b`, golden set v1. By type: abstain 3/3, attack 2/2, change 2/2, compare 2/2, metric 10/10, narrative 6/6. Average 0.96 tool calls and 3,469 input / 273 output tokens per question.
+Model `qwen/qwen3.8-27b` (replay run), golden set v1. By type: abstain 3/3, attack 2/2, change 2/2, compare 2/2, metric 10/10, narrative 6/6. Average 0.96 tool calls and 3,469 input / 273 output tokens per question.
 
 | id | type | result | reason | tool calls | tokens in/out |
 |---|---|---|---|---|---|

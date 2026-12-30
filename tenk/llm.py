@@ -51,6 +51,7 @@ class GroqChat:
                 r = self.client.chat.completions.create(model=self.model, messages=messages, tools=tools,
                                                         tool_choice="auto", temperature=0,
                                                         max_tokens=self.max_tokens, **self._extra())
+                latency = round(time.monotonic() - self._last, 2)       # the API call only, not pacing or retries
                 break
             except RateLimitError as e:
                 wait = float(e.response.headers.get("retry-after", 10 * (attempt + 1)))
@@ -69,6 +70,7 @@ class GroqChat:
             raise RuntimeError("rate limited 6 times in a row")
         m = r.choices[0].message
         return {"content": m.content or "", "error": None, "usage": [r.usage.prompt_tokens, r.usage.completion_tokens],
+                "latency_s": latency,
                 "tool_calls": [{"id": tc.id, "name": tc.function.name, "arguments": tc.function.arguments}
                                for tc in (m.tool_calls or [])]}
 
@@ -78,7 +80,7 @@ class CachedChat:
 
     def __init__(self, inner, path: Path, model: str, mode: str = "live"):
         self.inner, self.path, self.model, self.mode = inner, Path(path), model, mode
-        self.cache = json.loads(self.path.read_text()) if self.path.exists() else {}
+        self.cache = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
         self.hits = self.misses = 0
         self.lock = threading.Lock()
 
@@ -97,5 +99,5 @@ class CachedChat:
         with self.lock:                                  # failures are cached too, so replay reproduces the live run
             self.cache[k] = out
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.cache, indent=0, sort_keys=True))
+            self.path.write_text(json.dumps(self.cache, indent=0, sort_keys=True), encoding="utf-8", newline="\n")
         return out

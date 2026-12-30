@@ -58,6 +58,7 @@ def completion(content="", calls=()):
 
 def test_parses_tool_calls_and_usage():
     out = groq(completion(calls=[("query_metrics", '{"sql": "SELECT 1"}')])).chat([], [])
+    assert out.pop("latency_s") >= 0
     assert out == {"content": "", "error": None, "usage": [900, 40],
                    "tool_calls": [{"id": "call_0", "name": "query_metrics", "arguments": '{"sql": "SELECT 1"}'}]}
 
