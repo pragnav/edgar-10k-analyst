@@ -1,0 +1,52 @@
+name: live-eval
+ 
+# Manual: re-runs the golden set against the real LLM. Needs the repository secret GROQ_API_KEY.
+
+# Download the "eval-results" artifact and commit eval/llm_cache.json + eval/results/ to update the published run.
+
+on: workflow_dispatch
+ 
+jobs:
+
+  eval:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+
+        with:
+
+          python-version: "3.12"
+
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - run: python -m tenk build --from-snapshot
+
+      - run: python -m tenk eval
+
+        env:
+
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+
+          TENK_MODEL: qwen/qwen3.8-27b
+
+      - uses: actions/upload-artifact@v4
+
+        if: always()
+
+        with:
+
+          name: eval-results
+
+          path: |
+
+            eval/llm_cache.json
+
+            eval/results/
+ 
